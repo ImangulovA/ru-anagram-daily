@@ -308,6 +308,9 @@
   <div class="card home">
     <div class="hero-logo"><AnimatedLogo fontSize="clamp(26px, 8vw, 40px)" link={false} /></div>
     <p class="muted">{GAME.tagline}</p>
+    {#if homeStatus !== 'done' && GAME.howToPlay?.length}
+      <ol class="rules">{#each GAME.howToPlay as rule}<li>{rule}</li>{/each}</ol>
+    {/if}
 
     <a
       class="primary bigbtn"
@@ -348,6 +351,9 @@
     <div class="card intro">
       <h1>{GAME.title}</h1>
       <p class="muted">{GAME.tagline}</p>
+      {#if GAME.howToPlay?.length}
+        <ol class="rules">{#each GAME.howToPlay as rule}<li>{rule}</li>{/each}</ol>
+      {/if}
       {#if isFuture}<p class="future-note">🔓 Режим автора: будущий день</p>{/if}
       <button class="primary" onclick={beginPlay}>Играть</button>
     </div>
@@ -355,6 +361,12 @@
 
   {#if view === 'play'}
     <div class="card">
+      {#if GAME.howToPlay?.length}
+        <details class="rules-mini">
+          <summary>Как играть</summary>
+          <ol class="rules">{#each GAME.howToPlay as rule}<li>{rule}</li>{/each}</ol>
+        </details>
+      {/if}
       <GAME.component
         {puzzle}
         {dayIdx}
@@ -495,6 +507,26 @@
     box-shadow: var(--shadow);
     border-radius: 14px;
     padding: 22px;
+  }
+  .rules {
+    text-align: left;
+    max-width: 460px;
+    margin: 14px auto 18px;
+    padding-left: 22px;
+    display: grid;
+    gap: 6px;
+    line-height: 1.45;
+  }
+  .rules-mini {
+    margin: 0 0 12px;
+    font-size: 14px;
+  }
+  .rules-mini summary {
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .rules-mini .rules {
+    margin: 8px 0 0;
   }
   .intro,
   .end,
