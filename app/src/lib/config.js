@@ -5,7 +5,7 @@
 // Global-stats Worker (Cloudflare). Shares the deployed anagram-stats worker
 // with the English game; rows stay separate because the stats "game" key is
 // GAME.statsId = 'ru-anagram-daily' (English uses 'anagram-daily'). CORS on the
-// worker already allows https://imangulova.github.io. Set to '' to run
+// worker allows https://imangulov.uk and https://imangulova.github.io. Set to '' to run
 // LOCAL-ONLY (every network call no-ops and nothing breaks).
 export const STATS_API = 'https://anagram-stats.ru-catfishing.workers.dev';
 

@@ -10,7 +10,7 @@
 общие шапка/подвал, тема, архив, статистика и глобальная статистика с другими
 ежедневными играми (Train Tracks, Battleships).
 
-Live: https://imangulova.github.io/ru-anagram-daily/ · Все игры: https://imangulova.github.io/games/
+Live: https://imangulov.uk/ru-anagram-daily/ · Все игры: https://imangulov.uk/
 
 ## Как играть
 
