@@ -48,6 +48,13 @@ export const GAME = {
     return result && typeof result.score === 'number' ? result.score : null;
   },
 
+  // Results table (platform/results.js; RANK 'ruanagram' in games-accounts: more points, then less time).
+  // Giving up ends with won=false -> 'gave_up' by the platform default.
+  scoreLabel: 'Очки',
+  fmtScore: (s) => trimNum(s),
+  // Hint tally from the share line, e.g. «⭐» or «🟨💡».
+  resultCols: (result) => (result?.marks ? { Подсказки: result.marks } : null),
+
   // Score-based celebratory emoji (mirrors the end screen; single copy here).
   resultEmoji(score) {
     if (typeof score !== 'number' || Number.isNaN(score)) return '';

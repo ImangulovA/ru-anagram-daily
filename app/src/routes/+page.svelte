@@ -20,6 +20,7 @@
   import { submitStart, submitFinish, fetchAgg, statsEnabled } from '$lib/platform/api.js';
   import { applyUnlockFromUrl } from '$lib/platform/unlock.js';
   import { waitFirstSync } from '$lib/platform/account.js';
+  import { resultsEnabled, submitResult, fetchResults, cachedPlace } from '$lib/platform/results.js';
   import AnimatedLogo from '$lib/AnimatedLogo.svelte';
 
   let dayIdx = $state(0);
@@ -28,6 +29,7 @@
   let view = $state('loading'); // loading | home | intro | play | end | empty
   let isFuture = $state(false);
   let agg = $state(null);
+  let place = $state(null); // { place, players } in the day's results table
   let untilMidnight = $state('');
 
   // Landing page (root URL, no ?day): today's puzzle index + its status.
@@ -113,6 +115,7 @@
 
     if (record.finished) {
       view = 'end';
+      loadPlace();
       // Backfill possibly-missed beacons (idempotent server-side). Read the
       // aggregates only after the finish is confirmed, so a recovered (earlier
       // lost) solve is reflected in the counts.
@@ -180,8 +183,20 @@
     // Wait for the finish to be recorded before reading aggregates, so the end
     // screen counts our own solve. (settle: true adds a short buffer on top, in
     // case D1's read-after-write lags slightly behind the write ack.)
+    loadPlace();
     await submitFinish(dayIdx, ms, GAME.scoreOf ? GAME.scoreOf(record.result) : null);
     loadAgg({ settle: true });
+  }
+
+  // Results table: send the first finish (once; retried on later visits), then
+  // read our place. Silent no-op when accounts/results are off.
+  async function loadPlace() {
+    if (!resultsEnabled()) return;
+    place = cachedPlace(dayIdx);
+    const sent = await submitResult(dayIdx, record);
+    if (sent) place = sent;
+    const d = await fetchResults(dayIdx);
+    if (d?.me) place = { place: d.me.place, players: d.players };
   }
 
   // --- end screen -----------------------------------------------------------
@@ -435,6 +450,13 @@
         </div>
       {/if}
 
+      {#if place}
+        <p class="place">
+          {#if place.place}Вы — <b>{place.place}-й</b> из {place.players}{:else}Игроков: {place.players}{/if}
+          · <a href="{base}/results?day={dayIdx}">Таблица дня →</a>
+        </p>
+      {/if}
+
       <div class="actions">
         <button class="primary" onclick={share}>Поделиться</button>
         <button class="ghost btnlike" onclick={() => (showPuzzle = !showPuzzle)}>
@@ -475,6 +497,14 @@
 {/if}
 
 <style>
+  .place {
+    margin: 4px 0 14px;
+    font-size: 16px;
+  }
+  .place a {
+    color: var(--ink);
+    font-weight: 600;
+  }
   .status {
     text-align: center;
     color: var(--muted);
