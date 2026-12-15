@@ -79,6 +79,13 @@ export function createEngine(puzzle, saved) {
     b: normWord(puzzle && puzzle.b && puzzle.b.word),
     c: normWord(puzzle && puzzle.c && puzzle.c.word)
   };
+  // The pooled letters may spell more than one real word: `puzzle.accept` lists
+  // every exact anagram of C (scripts/accept_anagrams.py). Any of them, and C
+  // itself, counts as a correct final guess.
+  const acceptRaw = Array.isArray(puzzle && puzzle.accept) ? puzzle.accept : [];
+  const acceptFinal = new Set(
+    [answers.c, ...acceptRaw.map(normWord)].filter((w) => w.length > 0)
+  );
   const st = hydrate(saved);
 
   function touchStarted() {
@@ -227,7 +234,7 @@ export function createEngine(puzzle, saved) {
   function guessFinal(typedWord) {
     if (st.finished) return { correct: st.won, score: displayScore(st.score), finished: true };
     touchStarted();
-    const correct = normWord(typedWord) === answers.c && answers.c.length > 0;
+    const correct = acceptFinal.has(normWord(typedWord));
     if (correct) {
       st.won = true;
       st.finished = true;

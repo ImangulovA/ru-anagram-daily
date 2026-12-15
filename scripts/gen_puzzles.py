@@ -606,6 +606,9 @@ def main():
     puzzles = build_puzzles(defs, selected)
     write_outputs(puzzles)
     print(f"[gen] wrote {len(puzzles)} days -> {PUZZLES_JSON_PATH}")
+    # Every exact anagram of C counts as solved: add `accept` lists to days.js.
+    import accept_anagrams
+    accept_anagrams.main()
     print(f"[gen] day {puzzles[0]['day']} = {puzzles[0]['date']} .. "
           f"day {puzzles[-1]['day']} = {puzzles[-1]['date']}")
     return 0
