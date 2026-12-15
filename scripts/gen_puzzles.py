@@ -18,10 +18,20 @@ Algorithm (efficient, NOT O(n^2) over pairs):
     are a known word signature (candidate A). Remainder = C minus A; if remainder
     is also a known signature and both halves have len >= 2, we have a valid split.
 
+Answers (C) are common nouns only (no surnames, first names, toponyms,
+countries, adjectives, participles): `is_common_noun`, pymorphy3.
+
+Days already played stay as they are: every day before --from (default:
+tomorrow) is copied verbatim from the current days.js, its words count as used,
+and only days from --from on are generated.
+
+Needs: pip install wordfreq pymorphy3 nltk
+
 Reproducible: any randomness is seeded deterministically; a byte-identical
 words_defs.json yields byte-identical puzzles.
 """
 
+import argparse
 import itertools
 import json
 import os
@@ -276,6 +286,36 @@ BLOCKED_TRIPLES = {_triple_key(a, b, c) for a, b, c in _AUDIT_COGNATE_TRIPLES}
 # ступ- family). Cheaper than blocking each surfaced triple one by one.
 BLOCKED_WORDS = {"СТУПЕНИ"}
 
+# Answers must be common nouns (2026-12-15: day 163 was БУЛГАКОВА, an actress's
+# surname; the tail also had countries, cities, first names and adjectives).
+# A word passes when pymorphy3's most likely reading is a common noun and one of
+# its common-noun readings is nominative (singular or plural) with score >= 0.2.
+PROPER_GRAMMEMES = {"Name", "Surn", "Patr", "Geox", "Orgn", "Trad", "Abbr", "Init"}
+# Words pymorphy3 reads as common nouns but players read as names.
+NOT_COMMON_NOUNS = {"ИЗАБЕЛЛА"}
+_MORPH = None
+_COMMON_NOUN_CACHE = {}
+
+
+def is_common_noun(word):
+    global _MORPH
+    if word in NOT_COMMON_NOUNS:
+        return False
+    if word in _COMMON_NOUN_CACHE:
+        return _COMMON_NOUN_CACHE[word]
+    if _MORPH is None:
+        import pymorphy3
+        _MORPH = pymorphy3.MorphAnalyzer()
+    parses = _MORPH.parse(word.lower())
+
+    def common(p):
+        return p.tag.POS == "NOUN" and not (PROPER_GRAMMEMES & p.tag.grammemes)
+
+    ok = bool(parses) and common(parses[0]) and any(
+        common(p) and p.tag.case == "nomn" and p.score >= 0.2 for p in parses)
+    _COMMON_NOUN_CACHE[word] = ok
+    return ok
+
 
 # ----------------------------------------------------------------------------
 # Anagram engine
@@ -318,6 +358,8 @@ def find_splits(defs, groups):
         if c_meta["freq"] < MIN_C_FREQ:
             continue
         if is_circular_clue(c_word, c_meta["def"]):
+            continue
+        if not is_common_noun(c_word):
             continue
         c_counter = Counter(c_word)
 
@@ -411,7 +453,7 @@ def _difficulty(clen, a_freq, b_freq, c_freq):
 # ----------------------------------------------------------------------------
 # Curation into a contiguous daily buffer
 # ----------------------------------------------------------------------------
-def curate(triples, num_days):
+def curate(triples, first_day, used0=()):
     # Dedupe to distinct (C, {A,B}) splits, best quality first. We keep ALL such
     # splits (not just best-per-C) so the disjoint assigner has alternatives when
     # a word is already spent elsewhere.
@@ -424,7 +466,7 @@ def curate(triples, num_days):
         seen.add(key)
         uniq.append(t)
 
-    selected = _place_days_unique(uniq)
+    selected = _place_days_unique(uniq, first_day, used0)
     _assign_relative_difficulty(selected)
     return selected
 
@@ -441,7 +483,7 @@ def _assign_relative_difficulty(pool):
         t["difficulty"] = q + 1
 
 
-def _try_assign(order, days):
+def _try_assign(order, days, used0=()):
     """Try to assign a word-disjoint triple to every day in `days` (respecting
     weekday length targets). Returns {day: triple} on success, or None if any
     length bucket runs out of disjoint triples. Deterministic."""
@@ -449,7 +491,7 @@ def _try_assign(order, days):
 
     day_lens = {d: len_target_for_weekday((ANCHOR_DATE + timedelta(days=d)).weekday())
                 for d in days}
-    used = set()          # every word (A, B, C) consumed so far
+    used = set(used0)     # every word (A, B, C) consumed so far (incl. frozen days)
     assign = {}
 
     def fresh(t):
@@ -504,7 +546,7 @@ def _try_assign(order, days):
     return assign
 
 
-def _place_days_unique(uniq):
+def _place_days_unique(uniq, first_day=FIRST_DAY, used0=()):
     """Assign a word-disjoint triple to every buffer day, trimming the tail
     (latest days) if the disjoint-word pool can't reach LAST_DAY. Prints how
     many days were actually placed."""
@@ -513,23 +555,23 @@ def _place_days_unique(uniq):
 
     order = uniq  # already sorted by (-quality, c)
     last = LAST_DAY
-    while last >= FIRST_DAY:
-        assign = _try_assign(order, list(range(FIRST_DAY, last + 1)))
+    while last >= first_day:
+        assign = _try_assign(order, list(range(first_day, last + 1)), used0)
         if assign is not None:
             if last < LAST_DAY:
                 print(f"[gen] pool exhausted past day {last}: trimmed tail "
                       f"{last + 1}..{LAST_DAY} ({LAST_DAY - last} days).",
                       file=sys.stderr)
-            return [assign[d] for d in range(FIRST_DAY, last + 1)]
+            return [assign[d] for d in range(first_day, last + 1)]
         last -= 1
 
     raise RuntimeError("No word-disjoint assignment possible for any range.")
 
 
-def build_puzzles(defs, selected):
+def build_puzzles(defs, selected, first_day=FIRST_DAY):
     puzzles = []
     for offset, t in enumerate(selected):
-        day = FIRST_DAY + offset
+        day = first_day + offset
         d = ANCHOR_DATE + timedelta(days=day)
         puzzles.append({
             "day": day,
@@ -584,7 +626,33 @@ def _write_days_js(puzzles):
             fh.write(out)
 
 
+def load_frozen_days(before_day):
+    """Days < before_day from the current days.js, verbatim (minus `accept`, which
+    accept_anagrams.py rebuilds the same way)."""
+    if not os.path.exists(DAYS_JS_PATH):
+        return []
+    with open(DAYS_JS_PATH, "r", encoding="utf-8") as fh:
+        text = fh.read()
+    start = text.index("export const DAYS = ") + len("export const DAYS = ")
+    end = text.index("\n];\n", start) + 2
+    days = json.loads(text[start:end])
+    keep = ("day", "date", "a", "b", "c", "difficulty")
+    return [{k: d[k] for k in keep} for d in days if d["day"] < before_day]
+
+
 def main():
+    ap = argparse.ArgumentParser()
+    tomorrow = (date.today() - ANCHOR_DATE).days + 1
+    ap.add_argument("--from", dest="from_day", type=int, default=tomorrow,
+                    help="first day to (re)generate; earlier days are kept "
+                         f"verbatim from days.js (default: tomorrow = {tomorrow})")
+    args = ap.parse_args()
+    first_day = max(FIRST_DAY, args.from_day)
+    frozen = load_frozen_days(first_day)
+    used0 = {d[k]["word"] for d in frozen for k in "abc"}
+    print(f"[gen] kept {len(frozen)} days before day {first_day}; "
+          f"generating day {first_day}..{LAST_DAY}")
+
     defs, source = load_words_defs()
     print(f"[gen] data source: {source}")
     print(f"[gen] usable words: {len(defs)}")
@@ -602,8 +670,8 @@ def main():
         print("[gen] ERROR: no valid triples; aborting.", file=sys.stderr)
         return 1
 
-    selected = curate(triples, NUM_DAYS)
-    puzzles = build_puzzles(defs, selected)
+    selected = curate(triples, first_day, used0)
+    puzzles = frozen + build_puzzles(defs, selected, first_day)
     write_outputs(puzzles)
     print(f"[gen] wrote {len(puzzles)} days -> {PUZZLES_JSON_PATH}")
     # Every exact anagram of C counts as solved: add `accept` lists to days.js.
